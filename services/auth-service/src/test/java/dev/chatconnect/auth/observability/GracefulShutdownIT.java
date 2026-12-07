@@ -5,6 +5,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.chatconnect.auth.AuthServiceApplication;
+import dev.chatconnect.auth.TestSigningKeys;
 import dev.chatconnect.auth.TestcontainersConfiguration;
 import java.io.IOException;
 import java.net.URI;
@@ -55,7 +56,7 @@ class GracefulShutdownIT {
                 })
                 // A command-line arg, not .properties(): builder properties are *defaults* and lose to
                 // application.yml's ${SERVER_PORT:808x}, which made this bind the real port.
-                .run("--server.port=0");
+                .run("--server.port=0", "--auth.jwt.private-key-file=" + TestSigningKeys.shared());
         int port = ((WebServerApplicationContext) app).getWebServer().getPort();
 
         CompletableFuture<HttpResponse<String>> inFlight = HttpClient.newHttpClient()

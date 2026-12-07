@@ -48,6 +48,11 @@
       <groupId>org.springframework.security</groupId>
       <artifactId>spring-security-crypto</artifactId>
     </dependency>
+    <!-- P2.C3 (ADR-005): JWT encoding (Nimbus) via Spring Security's JOSE module, no web security yet. -->
+    <dependency>
+      <groupId>org.springframework.security</groupId>
+      <artifactId>spring-security-oauth2-jose</artifactId>
+    </dependency>
     <!-- Flyway 10+ ships database support as separate modules. -->
     <dependency>
       <groupId>org.flywaydb</groupId>

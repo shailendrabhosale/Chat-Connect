@@ -2,6 +2,8 @@ package dev.chatconnect.auth.account;
 
 import dev.chatconnect.auth.support.MaxUtf8Bytes;
 import dev.chatconnect.auth.throttle.LoginThrottle;
+import dev.chatconnect.auth.token.AccessTokenIssuer;
+import dev.chatconnect.auth.token.AccessTokenIssuer.AccessToken;
 import dev.chatconnect.auth.user.UserRepository.User;
 import dev.chatconnect.auth.web.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
@@ -11,13 +13,14 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import java.net.URI;
 import java.util.UUID;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/** P2.C2 register/login. Tokens arrive at P2.C3; login returns the account for now. */
+/** P2.C2 register, P2.C3 login → access token (refresh cookie: P2.C4). */
 @RestController
 @RequestMapping("/api/auth/v1")
 class AccountController {
@@ -32,6 +35,14 @@ class AccountController {
     record LoginRequest(@NotBlank @Size(max = 254) String email, @NotBlank @Size(max = 1024) String password) {
     }
 
+    /** RFC 6749 §5.1 shape; the token is never logged. */
+    record TokenResponse(String accessToken, String tokenType, long expiresIn) {
+
+        static TokenResponse of(AccessToken token) {
+            return new TokenResponse(token.value(), "Bearer", token.expiresInSeconds());
+        }
+    }
+
     record AccountView(UUID id, String email) {
 
         static AccountView of(User user) {
@@ -42,11 +53,13 @@ class AccountController {
     private final AccountService accounts;
     private final LoginThrottle throttle;
     private final ClientIpResolver clientIp;
+    private final AccessTokenIssuer tokens;
 
-    AccountController(AccountService accounts, LoginThrottle throttle, ClientIpResolver clientIp) {
+    AccountController(AccountService accounts, LoginThrottle throttle, ClientIpResolver clientIp, AccessTokenIssuer tokens) {
         this.accounts = accounts;
         this.throttle = throttle;
         this.clientIp = clientIp;
+        this.tokens = tokens;
     }
 
     @PostMapping("/register")
@@ -57,8 +70,10 @@ class AccountController {
     }
 
     @PostMapping("/login")
-    AccountView login(@Valid @RequestBody LoginRequest body, HttpServletRequest request) {
+    ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest body, HttpServletRequest request) {
         throttle.checkIp(clientIp.resolve(request));
-        return AccountView.of(accounts.login(body.email(), body.password()));
+        AccessToken token = tokens.issue(accounts.login(body.email(), body.password()));
+        // RFC 6749 §5.1: token responses must not be cached.
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(TokenResponse.of(token));
     }
 }
