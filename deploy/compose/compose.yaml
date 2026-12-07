@@ -59,6 +59,8 @@ services:
       # Overridable for the IDE workflow (see the header).
       AUTH_SERVICE_URI: ${AUTH_SERVICE_URI:-http://auth-service:8081}
       CHAT_SERVICE_URI: ${CHAT_SERVICE_URI:-http://chat-service:8082}
+      # JWT verification keys straight from auth on the compose network (ADR-027), not via the edge.
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/v1/jwks.json
     # No depends_on: the gateway tolerates absent upstreams (503, ADR-023), and a hard dependency
     # would restart a service you stopped to run it from the IDE.
     ports: ["127.0.0.1:8080:8080"]
@@ -138,6 +140,7 @@ services:
       args: *build-args
     environment:
       <<: *common-env
+      AUTH_JWKS_URI: http://auth-service:8081/api/auth/v1/jwks.json
     ports: ["127.0.0.1:8082:8082"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8082/actuator/health/readiness"]

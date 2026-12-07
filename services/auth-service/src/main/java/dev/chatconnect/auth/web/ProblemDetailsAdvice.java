@@ -16,6 +16,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
@@ -55,6 +56,12 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
         HttpHeaders headers = new HttpHeaders();
         headers.set(HttpHeaders.RETRY_AFTER, Long.toString(e.retryAfterSeconds()));
         return problem(HttpStatus.TOO_MANY_REQUESTS, "too-many-requests", "Too many attempts; retry later", headers, request);
+    }
+
+    /** @PreAuthorize denials surface here (inside MVC), not in the filter chain: keep them 403. */
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<Object> accessDenied(AccessDeniedException e, WebRequest request) {
+        return problem(HttpStatus.FORBIDDEN, "forbidden", "Not allowed", new HttpHeaders(), request);
     }
 
     @ExceptionHandler(Exception.class)

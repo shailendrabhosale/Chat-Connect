@@ -30,6 +30,17 @@
       <artifactId>micrometer-tracing-bridge-otel</artifactId>
     </dependency>
 
+    <!-- MP §0 production default; also validates @ConfigurationProperties at startup. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+    <!-- P2.C5 (ADR-027): verifies access JWTs via auth-service's JWKS (I13). -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>

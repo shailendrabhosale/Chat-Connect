@@ -226,7 +226,7 @@ sequenceDiagram
 | I10 | probes, ECS logs, traceId, graceful shutdown from first commit | P1.C2 |
 | I11 | gitleaks in CI | P1.C5 |
 | I12 | `./mvnw verify`, `npm test`, `docker compose up` every checkpoint | every AT |
-| I13 | every service is a JWKS resource server; authz at the owner | P2.C5, P3.C2 |
+| I13 | gateway + every service validate the JWT (one recipe, ADR-027); authz at the owner (`@PreAuthorize`, conversation checks P3) | P2.C5 ✓, P3.C2 |
 | I14 | nested deadlines (§5.1); retries only for idempotent ops | P7.C3, P20.C2 |
 | I15 | `docs/perf` rows carry command + env + date | P6.C3 onward |
 | I16 | stack-line changes only via ADR | ADR-002 |

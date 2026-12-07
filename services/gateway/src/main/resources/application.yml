@@ -67,3 +67,13 @@ management:
     propagation:
       # W3C traceparent only (I10). The default also accepts B3 headers.
       type: w3c
+
+gateway:
+  security:
+    # ADR-027: same recipe as every verifier. Local default = auth on 8081 (IDE workflow).
+    jwks-uri: ${AUTH_JWKS_URI:http://localhost:8081/api/auth/v1/jwks.json}
+    issuer: chatconnect-auth
+    audience: chatconnect
+    jwks-connect-timeout: 1s
+    jwks-read-timeout: 2s
+

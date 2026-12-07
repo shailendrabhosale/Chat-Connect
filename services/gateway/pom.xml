@@ -30,6 +30,16 @@
       <artifactId>micrometer-tracing-bridge-otel</artifactId>
     </dependency>
 
+    <!-- P2.C5 (ADR-027): the edge validates JWTs first (I13: first filter, not the only one). -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-validation</artifactId>
+    </dependency>
+
     <dependency>
       <groupId>org.springframework.boot</groupId>
       <artifactId>spring-boot-starter-test</artifactId>
