@@ -1,17 +1,21 @@
 package dev.chatconnect.gateway.error;
 
+import java.io.IOException;
 import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.PortUnreachableException;
 import java.net.UnknownHostException;
 import java.util.Locale;
+import java.util.function.Predicate;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.web.ErrorResponse;
-import reactor.netty.http.client.PrematureCloseException;
 
 /**
  * Maps a failure inside the gateway to the status and RFC 7807 problem type the client sees
- * (ADR-023). The error handler and the access log both use it, so the logged status always
- * equals the returned one.
+ * (ADR-023). The error handler and the access log both use it, so whenever the gateway renders
+ * the error, the logged status equals the returned one. (Once the response is committed, the
+ * client already has the downstream's status, and the access log records that instead.)
  *
  * @param upstream true when the cause is a downstream service, not the gateway itself
  */
@@ -29,18 +33,17 @@ public record GatewayProblem(HttpStatusCode status, String slug, String title, b
     static final GatewayProblem INTERNAL = new GatewayProblem(
             HttpStatus.INTERNAL_SERVER_ERROR, "internal-error", "Internal error", false);
 
+    /**
+     * Precedence: an unreachable upstream anywhere in the cause chain, then a status the framework
+     * chose on purpose (response timeout, no route), then any other I/O failure, then a gateway bug.
+     */
     public static GatewayProblem of(Throwable error) {
-        Throwable cause = error;
-        for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++, cause = cause.getCause()) {
-            // Refused or connect timeout (Netty's ConnectTimeoutException is a ConnectException), or
-            // the name no longer resolves: Docker DNS drops a stopped container's hostname.
-            if (cause instanceof ConnectException || cause instanceof UnknownHostException) {
-                return UPSTREAM_UNAVAILABLE;
-            }
-            // Downstream closed a (pooled) connection before answering.
-            if (cause instanceof PrematureCloseException) {
-                return UPSTREAM_BAD_RESPONSE;
-            }
+        // Never got a connection: refused, connect timeout (Netty's ConnectTimeoutException is a
+        // ConnectException), no route / port unreachable (e.g. the WSL IP changed), or the name no
+        // longer resolves (Docker DNS drops a stopped container's hostname).
+        if (anyCause(error, c -> c instanceof ConnectException || c instanceof NoRouteToHostException
+                || c instanceof PortUnreachableException || c instanceof UnknownHostException)) {
+            return UPSTREAM_UNAVAILABLE;
         }
         if (error instanceof ErrorResponse response) {
             HttpStatusCode status = response.getStatusCode();
@@ -49,7 +52,22 @@ public record GatewayProblem(HttpStatusCode status, String slug, String title, b
             }
             return generic(status);
         }
+        // Connected, but the exchange broke: premature close, connection reset by peer, broken pipe.
+        // An inbound client's I/O failure only happens after commit, when nothing is rendered.
+        if (anyCause(error, IOException.class::isInstance)) {
+            return UPSTREAM_BAD_RESPONSE;
+        }
         return INTERNAL;
+    }
+
+    private static boolean anyCause(Throwable error, Predicate<Throwable> match) {
+        Throwable cause = error;
+        for (int depth = 0; cause != null && depth < MAX_CAUSE_DEPTH; depth++, cause = cause.getCause()) {
+            if (match.test(cause)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static GatewayProblem generic(HttpStatusCode status) {

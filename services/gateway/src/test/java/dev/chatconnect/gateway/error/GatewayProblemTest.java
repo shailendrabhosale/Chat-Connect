@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import io.netty.channel.ConnectTimeoutException;
+import java.io.IOException;
 import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.PortUnreachableException;
+import java.net.SocketException;
 import java.net.UnknownHostException;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -41,6 +45,16 @@ class GatewayProblemTest {
                         503, "upstream-unavailable", true),
                 arguments("wrapped connect failure", new IllegalStateException("wrapper", new ConnectException("x")),
                         503, "upstream-unavailable", true),
+                arguments("no route to host (e.g. the WSL IP changed)", new NoRouteToHostException("No route to host"),
+                        503, "upstream-unavailable", true),
+                arguments("port unreachable", new PortUnreachableException("ICMP Port Unreachable"),
+                        503, "upstream-unavailable", true),
+                arguments("connect failure wrapped in an IOException wins over it",
+                        new IOException("wrapper", new ConnectException("refused")), 503, "upstream-unavailable", true),
+                arguments("connection reset by peer (NIO read)", new IOException("Connection reset by peer"),
+                        502, "upstream-bad-response", true),
+                arguments("socket reset", new SocketException("Connection reset"),
+                        502, "upstream-bad-response", true),
                 arguments("premature close", PrematureCloseException.TEST_EXCEPTION,
                         502, "upstream-bad-response", true),
                 arguments("response timeout", new ResponseStatusException(HttpStatus.GATEWAY_TIMEOUT, "took too long"),
