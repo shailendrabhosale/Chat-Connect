@@ -18,7 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 // The slice has no tracing auto-config; RequestTraceFilter is covered by ObservabilityTest (full context).
 @WebMvcTest(controllers = PingController.class, excludeFilters = @ComponentScan.Filter(
         type = FilterType.ASSIGNABLE_TYPE, classes = RequestTraceFilter.class))
-// Controller mapping only; security rules are covered by ChatSecurityTest against the real filter chain.
+// Controller mapping only; security rules are covered by ChatSecurityIT against the real filter chain.
 @AutoConfigureMockMvc(addFilters = false)
 class PingControllerTest {
 

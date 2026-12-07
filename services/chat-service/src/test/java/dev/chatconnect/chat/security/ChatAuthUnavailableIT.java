@@ -7,7 +7,9 @@ import java.io.IOException;
 import java.net.ServerSocket;
 import java.time.Duration;
 import java.util.List;
+import dev.chatconnect.chat.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -20,7 +22,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /** auth's JWKS unreachable: a fast 503 (not 401: the token may be fine; not 500: not our bug). */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class ChatAuthUnavailableTest {
+@Import(TestcontainersConfiguration.class)
+class ChatAuthUnavailableIT {
 
     @Autowired
     TestRestTemplate http;

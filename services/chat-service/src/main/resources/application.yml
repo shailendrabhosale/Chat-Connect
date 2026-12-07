@@ -5,6 +5,22 @@ spring:
     # Per shutdown phase. Must stay below the orchestrator's kill deadline: compose
     # stop_grace_period (P1.C4) and k8s terminationGracePeriodSeconds (30 s default).
     timeout-per-shutdown-phase: 20s
+  datasource:
+    # Local default = compose Postgres published on 15432 (ADR-025); compose sets postgres:5432.
+    url: ${CHAT_DB_URL:jdbc:postgresql://localhost:15432/chatdb}
+    username: ${CHAT_DB_USER:chat}
+    # Secret: deploy/compose/.env (gitignored) or the environment, never git (I11).
+    password: ${CHAT_DB_PASSWORD:}
+    hikari:
+      pool-name: chat-db
+      maximum-pool-size: 10
+      # Same budget as auth (ADR-025): pool acquire 1 s + statement 3 s < gateway 5 s.
+      connection-timeout: 1000
+      data-source-properties:
+        options: "-c statement_timeout=3000"
+        connectTimeout: 2
+        socketTimeout: 4
+        ApplicationName: chat-service
 
 server:
   port: ${SERVER_PORT:8082}
@@ -32,6 +48,9 @@ management:
       # critical dependencies (DB, broker) as they arrive.
       probes:
         enabled: true
+      group:
+        readiness:
+          include: readinessState,db
   tracing:
     # MP §6: 100% locally. No exporter until P20, so spans cost only CPU.
     sampling:

@@ -5,6 +5,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.chatconnect.chat.ChatServiceApplication;
+import dev.chatconnect.chat.TestcontainersConfiguration;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -34,7 +35,7 @@ import org.springframework.web.servlet.function.ServerResponse;
  * The last point is what fails under {@code server.shutdown=immediate}: in-JVM the connection may
  * survive, but in a container the process exits as soon as close() returns.
  */
-class GracefulShutdownTest {
+class GracefulShutdownIT {
 
     private static final Duration IN_FLIGHT_DURATION = Duration.ofSeconds(4);
 
@@ -42,7 +43,7 @@ class GracefulShutdownTest {
     void inFlightRequestCompletesWhileNewRequestsAreRefused() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         List<ReadinessState> readiness = new CopyOnWriteArrayList<>();
-        ConfigurableApplicationContext app = new SpringApplicationBuilder(ChatServiceApplication.class)
+        ConfigurableApplicationContext app = new SpringApplicationBuilder(ChatServiceApplication.class, TestcontainersConfiguration.class)
                 // Functional bean, not a @RestController: test classes sit inside the component-scan root.
                 .initializers(ctx -> ((GenericApplicationContext) ctx)
                         .registerBean("slowRoute", RouterFunction.class, () -> slowRoute(entered)))

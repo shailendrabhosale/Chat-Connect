@@ -10,14 +10,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export GIT_SHA="${GIT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 
-# Local secrets (I11): created once with random values, gitignored, owner-only.
-if [[ ! -f .env ]]; then
-  ( umask 077
-    printf 'POSTGRES_PASSWORD=%s\nAUTH_DB_PASSWORD=%s\n' \
-      "$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" \
-      "$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" > .env )
-  echo "== created deploy/compose/.env with random passwords (gitignored)"
-fi
+# Local secrets (I11): random values, gitignored, owner-only. Keys added by later checkpoints are
+# appended to an existing .env; existing values are never changed.
+( umask 077; touch .env )
+for key in POSTGRES_PASSWORD AUTH_DB_PASSWORD CHAT_DB_PASSWORD; do
+  if ! grep -q "^$key=" .env; then
+    printf '%s=%s\n' "$key" "$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" >> .env
+    echo "== added $key to deploy/compose/.env (random, gitignored)"
+  fi
+done
 # JWT signing key (ADR-005): RSA 3072, PKCS#8, gitignored (*.pem). 0644: the uid-10001 container
 # must read it through the bind mount; local dev only.
 if [[ ! -f secrets/jwt-signing.pem ]]; then
@@ -75,6 +76,16 @@ public_connect=$(compose exec -T postgres psql -U postgres -tAc \
   "SELECT has_database_privilege('public', 'authdb', 'CONNECT')")
 [[ $public_connect == "f" ]] || fail "PUBLIC can connect to authdb (I7)"
 echo "   authdb: Flyway V1 applied; auth readiness (incl. db) UP; PUBLIC can't connect"
+c1=$(compose exec -T postgres psql -U postgres -d chatdb -tAc \
+  "SELECT version || ':' || success FROM flyway_schema_history WHERE version = '1'")
+[[ $c1 == "1:true" ]] || fail "Flyway V1 not applied in chatdb (got '$c1')"
+ready=$(curl -fsS http://localhost:8082/actuator/health/readiness) || fail "chat-service readiness"
+[[ $ready == '{"status":"UP"}' ]] || fail "chat-service readiness: $ready"
+isolation=$(compose exec -T postgres psql -U postgres -tAc "SELECT string_agg(r || '->' || d || '=' || \
+  has_database_privilege(r, d, 'CONNECT'), ' ' ORDER BY r, d) FROM unnest(ARRAY['auth','chat']) r, unnest(ARRAY['authdb','chatdb']) d")
+[[ $isolation == "auth->authdb=true auth->chatdb=false chat->authdb=false chat->chatdb=true" ]] \
+  || fail "database-per-service isolation broken (I7): $isolation"
+echo "   chatdb: Flyway V1 applied; chat readiness (incl. db) UP; auth/chat roles can only open their own DB (P3.C1)"
 
 echo "== auth API through the gateway (P2.C2)"
 v2=$(compose exec -T postgres psql -U postgres -d authdb -tAc \

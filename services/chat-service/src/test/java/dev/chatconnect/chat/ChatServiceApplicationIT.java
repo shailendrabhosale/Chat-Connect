@@ -7,10 +7,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Import;
 
 /** Smoke: the context starts with the shipped config (catches Boot/Cloud train mismatches). */
 @SpringBootTest
-class ChatServiceApplicationTest {
+@Import(TestcontainersConfiguration.class)
+class ChatServiceApplicationIT {
 
     @Autowired
     ApplicationContext context;
