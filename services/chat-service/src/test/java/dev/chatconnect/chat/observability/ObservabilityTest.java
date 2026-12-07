@@ -133,6 +133,18 @@ class ObservabilityTest {
                 l -> assertThat(l.at("/url/path").asText()).startsWith("/actuator/health"));
     }
 
+    @Test
+    void errorsAreRfc7807ProblemsWithTraceId() throws Exception {
+        ResponseEntity<String> response = get("/no-such-resource");
+        JsonNode body = JSON.readTree(response.getBody());
+
+        assertThat(response.getHeaders().getContentType()).isEqualTo(org.springframework.http.MediaType.APPLICATION_PROBLEM_JSON);
+        assertThat(body.path("type").asText()).isEqualTo("urn:chatconnect:problem:not-found");
+        assertThat(body.path("status").asInt()).isEqualTo(404);
+        assertThat(body.path("instance").asText()).isEqualTo("/no-such-resource");
+        assertThat(body.path("traceId").asText()).isEqualTo(traceIdOf(response));
+    }
+
     private ResponseEntity<String> get(String path, String... headerPairs) {
         HttpHeaders headers = new HttpHeaders();
         for (int i = 0; i < headerPairs.length; i += 2) {

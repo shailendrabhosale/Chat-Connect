@@ -40,7 +40,9 @@ await_log() { # $1=service $2=pattern
 
 echo "== build + start, waiting for healthy"
 start=$(now)
-compose up -d --build --wait --wait-timeout 180 >/dev/null || { compose ps; fail "stack did not become healthy"; }
+# --force-recreate: a fresh stack every run, and no stale containers (Docker Desktop loses a
+# container's bind-mount mirror across its restarts/updates: "docker-desktop-bind-mounts ... no such file").
+compose up -d --build --force-recreate --wait --wait-timeout 180 >/dev/null || { compose ps; fail "stack did not become healthy"; }
 echo "   all healthy after $(since "$start") s (includes image build)"
 compose ps --format 'table {{.Service}}\t{{.Status}}\t{{.Ports}}' | sed 's/^/   /'
 
@@ -65,6 +67,20 @@ public_connect=$(compose exec -T postgres psql -U postgres -tAc \
   "SELECT has_database_privilege('public', 'authdb', 'CONNECT')")
 [[ $public_connect == "f" ]] || fail "PUBLIC can connect to authdb (I7)"
 echo "   authdb: Flyway V1 applied; auth readiness (incl. db) UP; PUBLIC can't connect"
+
+echo "== auth API through the gateway (P2.C2)"
+v2=$(compose exec -T postgres psql -U postgres -d authdb -tAc \
+  "SELECT version || ':' || success FROM flyway_schema_history WHERE version = '2'")
+[[ $v2 == "2:true" ]] || fail "Flyway V2 not applied in authdb (got '$v2')"
+email="smoke-$(date +%s%N)@example.com"
+call() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$2\",\"password\":\"$3\"}" "http://localhost:8080/api/auth/v1/$1"; }
+[[ $(call register "$email" "smoke-test-password") == 201 ]] || fail "register != 201"
+[[ $(call register "$email" "smoke-test-password") == 409 ]] || fail "duplicate register != 409"
+[[ $(call login "$email" "smoke-test-password") == 200 ]] || fail "login != 200"
+[[ $(call login "$email" "wrong-password-123") == 401 ]] || fail "wrong password != 401"
+[[ $(call login "nobody-$email" "wrong-password-123") == 401 ]] || fail "unknown email != 401"
+echo "   V2 applied; register 201, duplicate 409, login 200, wrong password 401, unknown email 401"
 
 echo "== container hardening"
 for s in "${services[@]}"; do
