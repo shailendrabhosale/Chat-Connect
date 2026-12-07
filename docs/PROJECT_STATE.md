@@ -1,8 +1,8 @@
 # PROJECT_STATE (the only memory, MP §5)
 
-**Last done:** P1.C5: GitHub remote `shailendrabhosale/Chat-Connect` (public, D5). CI `ci.yml` = changed-module `./mvnw verify` matrix + gitleaks (PR range / main history) → one aggregate `required` check. Branch protection on `main`: `required` bound to github-actions, PR mandatory, `enforce_admins`, linear history. ADR-024. AT: PR #2 (failing test) and PR #3 (fake secret) both blocked, and a direct push is rejected (GH006) · 2026-11-27
-**Next:** `REVIEW P1` (phase end: audit vs ATs, §1, §6), then tag `p1-done`. Merge flow from now on: branch → PR → green `required` → `gh pr merge <n> --squash`
-**Version / tag:** pre-V1 · none
+**Last done:** REVIEW P1 · 2026-12-07. All P1 ATs re-run green: C1 verify (72 tests, JDK 17), C2 readiness, C3 routing + one traceId across hops, C4 compose healthy + exit-143 stop, C5 protection unchanged. `/code-review high` + static audit; findings fixed via PRs: P1.C5-fix #6 (change detection: renames, quoted paths, main-run cancellation; 12-case regression test in CI), P1.C3-fix #7 (no-route/port-unreachable → 503, reset → 502, committed status logged; ADR-023 amended), P1.C4-fix #8 (Dockerfile cache order, smoke log scoping; ADR-004 amended). Not reproduced: TE + Content-Length on gateway 502s (guard test kept). Deferred: DEBT-9, DEBT-10
+**Next:** `GO P2.C1` (PG container, Flyway, users table, Testcontainers base; DEBT-6 is due there). Pending from you: `ANS` to the P1 interview question (in the REVIEW P1 reply). Merge flow: branch → PR → green `required` → `gh pr merge <n> --squash`
+**Version / tag:** pre-V1 · `p1-done`
 
 ## Stack pins (I16; recorded in ADR-002)
 | Item | Pin | Note |
@@ -18,7 +18,7 @@
 |---|---|---|
 | Host | Windows 11, 15.8 GB RAM, 16 logical CPUs; C: 16.6 GB free, D: 77.1 GB free | ok |
 | WSL | 2.6.3, Ubuntu 24.04.3 (default distro), systemd on; `.wslconfig` memory=10GB, swap=4GB → 9,944 MiB RAM + 4,096 MiB swap | done |
-| JDKs in WSL | Ubuntu OpenJDK 8, 17.0.21, 21.0.13; `java`/`javac` set to **17** | done |
+| JDKs in WSL | Ubuntu OpenJDK 8, 17.0.21, 21.0.13; `java`/`javac` alternatives manual → **17** (they were switched to 21 between 11-27 and 12-05, which made `./mvnw` fail the enforcer; restored 2026-12-07). `~/.bashrc` derives `JAVA_HOME` from `javac` (the line appears 3×, lines 119-121) | done |
 | JDKs on Windows | Temurin 17.0.16, 21.0.8; Windows `JAVA_HOME` = 21 | not used (D4 = WSL) |
 | Docker | Docker Desktop engine 29.9.3; WSL integration for Ubuntu on (`/var/run/docker.sock` present); its disk image is no longer under `%LOCALAPPDATA%\Docker\wsl\disk` (moved; new location not checked) | done |
 | Ubuntu disk | still on C: (`%LOCALAPPDATA%\wsl\{03fdfa68…}`) | optional: `wsl --shutdown`, then `wsl --manage Ubuntu --move D:\WSL\Ubuntu` |
@@ -90,6 +90,8 @@ Rule (ADR-004): core + at most 2 heavy profiles at once. IDE workflow: stop the 
 
 | CI first full run (PR #1) | builds 35–47 s (3 modules in parallel), gitleaks 11 s, `changes` 3 s; 72 tests, 0 skipped | GitHub Actions, ubuntu-24.04 | GitHub-hosted runner | 2026-11-27 |
 
+| image rebuild after a new GIT_SHA | all 6 runtime steps cached (before P1.C4-fix: all re-ran, incl. the 24.7 MB dependencies layer) | `docker build --progress=plain --build-arg GIT_SHA=<new>` ×2 | WSL2, Docker 29.10.1 | 2026-12-07 |
+
 **Measurement rule (I15):** on this host, curl 8.5.0's `time_total` under-reports by 0.2–0.4 s (4.62–4.80 s against 5.00 s server-side). Take timings from server-side durations or a monotonic wrapper, never from curl.
 
 ## Known debt
@@ -102,9 +104,11 @@ Rule (ADR-004): core + at most 2 heavy profiles at once. IDE workflow: stop the 
 | DEBT-7 | The gateway bounds only time-to-headers (5 s); a body stalling after headers is bounded by the client (browser 10 s). Decide Reactor Netty's read timeout together with the `/ws` timeout | P4.C1 |
 | ~~DEBT-4~~ | ~~stop grace + exec-form ENTRYPOINT~~: closed at P1.C4 (30 s grace, exec form, exit 143 asserted by `smoke-core.sh`) | done |
 | DEBT-8 | Container memory and transport are proven idle only: 75% heap + 64m direct (gateway) inside 512m, and NIO chosen over epoll (noexec `/tmp`). Validate under k6 (watch exit 137 / `OOMKilled`) and measure epoll vs NIO | P6.C3 |
+| DEBT-9 | auth-service and chat-service return Boot's default error JSON, not RFC 7807 (MP §0); the gateway passes it through. Enable problem details + the `urn:chatconnect:problem:<slug>` / `traceId` convention | P2.C2 |
+| DEBT-10 | The gateway trusts a client-sent `traceparent`, so external callers pick the traceId (and later the sampled flag). Strip or re-root inbound trace headers at the edge before traceId becomes the log pivot | P19 |
 | DEBT-1 | Spring Boot 3.5 / Spring Cloud 2025.0 have been past OSS support since 2026-06-30, so no upstream CVE patches. Mitigation: override managed dependency versions (e.g. Tomcat, Netty, Jackson, PG driver) in the parent BOM when a fix exists; Trivy exceptions (P21) only with a reason and an expiry date | ADR only (I16); Boot 4 stays in V6 |
 
 ## Open ADRs
-- Accepted: ADR-001 (repo structure/build model), ADR-002 (stack pins, tool choices, D1, D2), ADR-003 (observability baseline, W3C trace-id correlation), ADR-004 (container images, local resource budget), ADR-024 (CI pipeline, merge gate), ADR-023 (gateway routing, timeouts, edge errors; takes 023 because §7 reserves 001–021 and 022 is earmarked for D3).
+- Accepted: ADR-001 (repo structure/build model), ADR-002 (stack pins, tool choices, D1, D2), ADR-003 (observability baseline, W3C trace-id correlation), ADR-004 (container images, local resource budget; amended 2026-12-07), ADR-024 (CI pipeline, merge gate), ADR-023 (gateway routing, timeouts, edge errors; amended 2026-12-07; takes 023 because §7 reserves 001–021 and 022 is earmarked for D3).
 - Proposed, not written: ADR-022, CLAUDE.md split (D3, agent playbook §5). Your call; it changes the frozen MP.
 - ~~Pending: `.claude/settings.json` allowlist~~ **Done 2026-11-27:** committed with `./mvnw`, the non-destructive `docker compose` subcommands (up/ps/logs/config/build/stop) and read-only git (status/diff/log/show). `docker compose down` and `git branch` stay behind prompts (`down -v` deletes volumes, `branch -D` deletes branches). Gap: `docker compose --profile … <cmd>` doesn't match these prefixes, so it still prompts.

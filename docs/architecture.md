@@ -243,7 +243,7 @@ sequenceDiagram
 | Pagination | message keyset `beforeSeq` + `limit ≤ 100`; lists use an opaque cursor; never OFFSET | P3.C4 |
 | Time | server UTC `Instant`, ISO-8601 on the wire; client time is never trusted for ordering | P3.C1 |
 | Persistence | Spring `JdbcClient` + Flyway (explicit SQL for row locks, `RETURNING`, keyset). Trade-off: more hand-written SQL, but no ORM surprises on the hot path | P2.C1 (ADR) |
-| Gateway flavour | reactive Spring Cloud Gateway (WebFlux) because P4 proxies WebSockets; verify artifact coordinates for the chosen release train | P1.C1/C3 |
+| Gateway flavour | reactive Spring Cloud Gateway (WebFlux) because P4 proxies WebSockets; starter `spring-cloud-starter-gateway-server-webflux`, properties under `spring.cloud.gateway.server.webflux.*` (verified, ADR-002/023) | P1.C1/C3 (decided) |
 | Logging | Boot built-in structured logging (`logging.structured.format.console=ecs`); no extra encoder; never log tokens or message bodies | P1.C2 |
 | Tests | `*Test` = unit (surefire); `*IT` = Testcontainers integration (failsafe, singleton containers); `./mvnw verify` runs both; compose smoke from P1.C4; k6 from P6 | P1.C1 |
 | Config/secrets | env vars + mounted files (JWT private key); `.env` never committed; gitleaks gate | P1.C5, P2.C3 |
