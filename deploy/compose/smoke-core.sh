@@ -18,6 +18,14 @@ if [[ ! -f .env ]]; then
       "$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" > .env )
   echo "== created deploy/compose/.env with random passwords (gitignored)"
 fi
+# JWT signing key (ADR-005): RSA 3072, PKCS#8, gitignored (*.pem). 0644: the uid-10001 container
+# must read it through the bind mount; local dev only.
+if [[ ! -f secrets/jwt-signing.pem ]]; then
+  mkdir -p secrets
+  openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out secrets/jwt-signing.pem 2>/dev/null
+  chmod 0644 secrets/jwt-signing.pem
+  echo "== created deploy/compose/secrets/jwt-signing.pem (RSA 3072, gitignored)"
+fi
 
 compose() { docker compose --profile core "$@"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -78,9 +86,17 @@ call() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/js
 [[ $(call register "$email" "smoke-test-password") == 201 ]] || fail "register != 201"
 [[ $(call register "$email" "smoke-test-password") == 409 ]] || fail "duplicate register != 409"
 [[ $(call login "$email" "smoke-test-password") == 200 ]] || fail "login != 200"
+token=$(curl -s -H 'Content-Type: application/json' -d "{\"email\":\"$email\",\"password\":\"smoke-test-password\"}" \
+  http://localhost:8080/api/auth/v1/login | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
+b64url() { local s=${1//-/+}; s=${s//_//}; while (( ${#s} % 4 )); do s+="="; done; base64 -d <<<"$s" 2>/dev/null; }
+kid=$(b64url "${token%%.*}" | sed -E 's/.*"kid":"([^"]+)".*/\1/')
+if [[ -z $kid ]] || ! curl -fsS http://localhost:8080/api/auth/v1/jwks.json | grep -q "\"kid\":\"$kid\""; then
+  fail "access token kid not published in JWKS"
+fi
+[[ $(b64url "$(cut -d. -f2 <<<"$token")") != *email* ]] || fail "access token carries the email"
 [[ $(call login "$email" "wrong-password-123") == 401 ]] || fail "wrong password != 401"
 [[ $(call login "nobody-$email" "wrong-password-123") == 401 ]] || fail "unknown email != 401"
-echo "   V2 applied; register 201, duplicate 409, login 200, wrong password 401, unknown email 401"
+echo "   V2 applied; register 201, duplicate 409, login 200 + RS256 token (kid in JWKS, no email), wrong password 401, unknown email 401"
 
 echo "== container hardening"
 for s in "${services[@]}"; do

@@ -111,7 +111,10 @@ class AuthApiIT {
         Response r = login(email.toUpperCase(), PASSWORD);
 
         assertThat(r.status()).isEqualTo(200);
-        assertThat(r.body().path("email").asText()).isEqualTo(email);
+        assertThat(r.body().path("tokenType").asText()).isEqualTo("Bearer");
+        assertThat(r.body().path("expiresIn").asLong()).isEqualTo(900);
+        assertThat(r.body().path("accessToken").asText()).matches("[\\w-]+\\.[\\w-]+\\.[\\w-]+");
+        assertThat(r.headers().getCacheControl()).isEqualTo("no-store");
     }
 
     @Test
