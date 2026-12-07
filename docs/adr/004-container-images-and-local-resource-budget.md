@@ -1,6 +1,6 @@
 # ADR-004: Container images and the local resource budget
 
-- **Status:** Accepted · 2026-11-27 · P1.C4
+- **Status:** Accepted · 2026-11-27 · P1.C4 · amended 2026-12-07 (P1.C4-fix, see the end)
 - **Resolves (MP §7):** Full stack vs 16 GB RAM → profiles, memory limits, core + ≤ 2 heavy profiles, the service under work runs from the IDE. **Closes DEBT-4.**
 
 ## Context
@@ -81,3 +81,8 @@ The laptop has 16 GB of RAM. WSL is capped at 10 GB, and Docker Desktop sees 9.7
 - **−** 75% heap leaves ~128 MiB for everything else. It's idle-proven only; validate under k6 at P6.C3 and watch for exit 137 / `OOMKilled` (DEBT-8).
 - **−** `restart: unless-stopped` brings containers back whenever Docker Desktop restarts, unless they were stopped explicitly.
 - **−** The WSL IP changes when WSL restarts, which is why the IDE command computes it each time.
+
+## Amendment 2026-12-07 (P1.C4-fix, from REVIEW P1)
+- **Build metadata moved last.** `ARG GIT_SHA` / `ARG APP_VERSION` and the `LABEL` now come after the layer copies. An ARG makes every later RUN/COPY miss the cache when its value changes. Measured on the gateway image, rebuilt with a new `GIT_SHA`: before, all 6 runtime steps re-ran, the 24.7 MB dependencies layer included; after, all 6 come from cache.
+- **`smoke-core.sh` reads only this run's logs** (`--since`, with a 2 s margin). Containers are reused across runs and keep earlier logs: after two runs the chat-service log held 2 "Graceful shutdown complete" lines, and the stop window sees only the newest. The script also checks app files are root-owned (`stat`) instead of inferring it from the read-only probe.
+
