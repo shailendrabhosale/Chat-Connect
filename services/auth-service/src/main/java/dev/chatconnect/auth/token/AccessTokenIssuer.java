@@ -13,14 +13,11 @@ import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import org.springframework.stereotype.Component;
 
 /**
- * RS256 access tokens (ADR-005): {@code iss, aud, sub (user id), roles, jti (UUIDv7), iat, exp}
+ * RS256 access tokens (ADR-005): {@code iss, aud, sub (user id), roles (persisted), jti (UUIDv7), iat, exp}
  * and header {@code kid}. No email or other PII: the token is readable by anyone who holds it.
  */
 @Component
 public class AccessTokenIssuer {
-
-    /** Until P2.C5 persists roles, every account is a USER. */
-    static final List<String> DEFAULT_ROLES = List.of("USER");
 
     public record AccessToken(String value, Instant expiresAt, long expiresInSeconds) {
     }
@@ -44,7 +41,7 @@ public class AccessTokenIssuer {
                 .issuer(properties.issuer())
                 .audience(List.of(properties.audience()))
                 .subject(user.id().toString())
-                .claim("roles", DEFAULT_ROLES)
+                .claim("roles", user.roles()) // from the DB at issue time (ADR-027)
                 .id(UuidV7.generate().toString())
                 .issuedAt(now)
                 .expiresAt(expiresAt)

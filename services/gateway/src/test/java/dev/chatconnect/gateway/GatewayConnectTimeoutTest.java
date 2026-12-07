@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
+import dev.chatconnect.gateway.security.TestJwks;
 import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
@@ -80,11 +81,14 @@ class GatewayConnectTimeoutTest {
     static void routes(DynamicPropertyRegistry registry) {
         registry.add("AUTH_SERVICE_URI", () -> "http://127.0.0.1:" + blackhole.getLocalPort());
         registry.add("CHAT_SERVICE_URI", () -> "http://127.0.0.1:" + liveStub.getAddress().getPort());
+        registry.add("AUTH_JWKS_URI", TestJwks::uri);
     }
 
     @Test
     void hungConnectFailsAtTheConnectTimeoutAs503Problem() throws IOException {
-        web.get().uri("/api/chat/v1/warm-up").exchange().expectStatus().isNoContent();
+        web.get().uri("/api/chat/v1/warm-up")
+                .headers(h -> h.setBearerAuth(TestJwks.token("warm-up", java.util.List.of("USER"))))
+                .exchange().expectStatus().isNoContent();
 
         long start = System.nanoTime();
         EntityExchangeResult<String> response = web.get().uri("/api/auth/v1/ping")

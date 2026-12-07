@@ -112,6 +112,20 @@ next=$(tr -d '\r' < "$hdrs" | sed -nE 's/^[Ss]et-[Cc]ookie: refresh_token=([^;]+
 rm -f "$hdrs"
 echo "   refresh cookie: rotate 200, replay 401, logout 204, refresh after logout 401 (P2.C4)"
 
+echo "== RBAC + resource servers through the gateway (P2.C5)"
+bearer() { curl -s -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"smoke-test-password\"}" \
+  http://localhost:8080/api/auth/v1/login | sed -E 's/.*"accessToken":"([^"]+)".*/\1/'; }
+status() { curl -s -o /dev/null -w '%{http_code}' ${2:+-H "Authorization: Bearer $2"} "http://localhost:8080$1"; }
+[[ $(status /api/chat/v1/me) == 401 ]] || fail "no token != 401"
+[[ $(status /api/auth/v1/admin/stats) == 401 ]] || fail "admin without token != 401"
+user_token=$(bearer "$email")
+[[ $(status /api/chat/v1/me "$user_token") == 200 ]] || fail "USER on chat /me != 200 (chat re-validates via JWKS)"
+[[ $(status /api/auth/v1/admin/stats "$user_token") == 403 ]] || fail "USER on admin != 403"
+compose exec -T postgres psql -U postgres -d authdb -qc "UPDATE users SET roles = '{USER,ADMIN}' WHERE email = '$email'" >/dev/null
+[[ $(status /api/auth/v1/admin/stats "$(bearer "$email")") == 200 ]] || fail "ADMIN on admin != 200"
+[[ $(status /api/chat/v1/me "${user_token%?}x") == 401 ]] || fail "tampered token != 401"
+echo "   no token 401, USER: chat /me 200 + admin 403, ADMIN: admin 200, tampered 401"
+
 echo "== container hardening"
 for s in "${services[@]}"; do
   uid=$(compose exec -T "$s" id -u)

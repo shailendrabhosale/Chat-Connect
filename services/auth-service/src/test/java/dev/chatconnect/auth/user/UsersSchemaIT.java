@@ -30,9 +30,19 @@ class UsersSchemaIT {
     UserRepository users;
 
     @Test
-    void flywayAppliedV1ToV3() {
-        assertThat(jdbc.sql("SELECT version || ':' || success FROM flyway_schema_history WHERE version IN ('1', '2', '3') ORDER BY installed_rank")
-                .query(String.class).list()).containsExactly("1:true", "2:true", "3:true");
+    void flywayAppliedV1ToV4() {
+        assertThat(jdbc.sql("SELECT version || ':' || success FROM flyway_schema_history WHERE version IN ('1', '2', '3', '4') ORDER BY installed_rank")
+                .query(String.class).list()).containsExactly("1:true", "2:true", "3:true", "4:true");
+    }
+
+    @Test
+    void newUsersAreUserAndUnknownRolesAreRejected() {
+        UserRepository.User user = users.create("frank.roles@example.com", HASH);
+        assertThat(user.roles()).containsExactly("USER");
+
+        assertThatThrownBy(() -> jdbc.sql("UPDATE users SET roles = '{USER,ROOT}' WHERE id = :id").param("id", user.id()).update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("users_roles_known");
     }
 
     @Test

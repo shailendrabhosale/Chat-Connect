@@ -8,6 +8,7 @@ import com.sun.net.httpserver.Headers;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.chatconnect.gateway.observability.RequestTraceFilter;
+import dev.chatconnect.gateway.security.TestJwks;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -91,6 +92,7 @@ class GatewayRoutingTest {
     static void routes(DynamicPropertyRegistry registry) {
         registry.add("CHAT_SERVICE_URI", () -> "http://127.0.0.1:" + chatStub.getAddress().getPort());
         registry.add("AUTH_SERVICE_URI", () -> "http://127.0.0.1:" + deadPort);
+        registry.add("AUTH_JWKS_URI", TestJwks::uri);
     }
 
     @Test
@@ -199,8 +201,11 @@ class GatewayRoutingTest {
     }
 
     private EntityExchangeResult<String> get(String path, String... headerPairs) {
+        // Routing/timeout/error behaviour is under test here, not the JWT gate (GatewaySecurityTest).
+        String token = TestJwks.token("routing-test-user", java.util.List.of("USER"));
         return web.get().uri(path)
                 .headers(headers -> {
+                    headers.setBearerAuth(token);
                     for (int i = 0; i < headerPairs.length; i += 2) {
                         headers.add(headerPairs[i], headerPairs[i + 1]);
                     }
