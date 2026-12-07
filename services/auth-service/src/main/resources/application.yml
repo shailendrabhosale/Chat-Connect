@@ -5,6 +5,22 @@ spring:
     # Per shutdown phase. Must stay below the orchestrator's kill deadline: compose
     # stop_grace_period (P1.C4) and k8s terminationGracePeriodSeconds (30 s default).
     timeout-per-shutdown-phase: 20s
+  datasource:
+    # Local default = compose Postgres published on 15432 (5432 is taken on the Windows host).
+    url: ${AUTH_DB_URL:jdbc:postgresql://localhost:15432/authdb}
+    username: ${AUTH_DB_USER:auth}
+    # Secret: deploy/compose/.env (gitignored) or the environment, never git (I11).
+    password: ${AUTH_DB_PASSWORD:}
+    hikari:
+      pool-name: auth-db
+      maximum-pool-size: 10
+      # DEBT-6 / architecture §5.1: pool acquire 1 s + statement 3 s stays inside the gateway's 5 s.
+      connection-timeout: 1000
+      data-source-properties:
+        options: "-c statement_timeout=3000"
+        connectTimeout: 2
+        socketTimeout: 4
+        ApplicationName: auth-service
 
 server:
   port: ${SERVER_PORT:8081}
@@ -32,6 +48,10 @@ management:
       # critical dependencies (DB, broker) as they arrive.
       probes:
         enabled: true
+      group:
+        readiness:
+          # No DB, no traffic. Liveness stays process-only.
+          include: readinessState,db
   tracing:
     # MP §6: 100% locally. No exporter until P20, so spans cost only CPU.
     sampling:
