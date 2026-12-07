@@ -16,10 +16,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.dao.QueryTimeoutException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
-/** P2.C1 AT: V1 applied by Flyway; the users invariants hold in the schema itself; DEBT-6 timeout. */
+/** P2.C1/C2: V1+V2 applied by Flyway; the users invariants hold in the schema itself; DEBT-6 timeout. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @Import(TestcontainersConfiguration.class)
 class UsersSchemaIT {
+
+    private static final String HASH = "{bcrypt}$2a$12$not-checked-by-these-tests";
 
     @Autowired
     JdbcClient jdbc;
@@ -28,16 +30,22 @@ class UsersSchemaIT {
     UserRepository users;
 
     @Test
-    void flywayAppliedV1() {
-        String result = jdbc.sql("SELECT version || ':' || success FROM flyway_schema_history WHERE version = '1'")
-                .query(String.class).single();
+    void flywayAppliedV1AndV2() {
+        assertThat(jdbc.sql("SELECT version || ':' || success FROM flyway_schema_history WHERE version IN ('1', '2') ORDER BY installed_rank")
+                .query(String.class).list()).containsExactly("1:true", "2:true");
+    }
 
-        assertThat(result).isEqualTo("1:true");
+    @Test
+    void schemaRejectsPasswordHashWithoutEncoderId() {
+        assertThatThrownBy(() -> jdbc.sql("INSERT INTO users (id, email, password_hash) VALUES (:id, :email, :hash)")
+                        .param("id", UuidV7.generate()).param("email", "erin.hash@example.com").param("hash", "$2a$12$plain").update())
+                .isInstanceOf(DataIntegrityViolationException.class)
+                .hasMessageContaining("users_password_hash_format");
     }
 
     @Test
     void createStoresUuidV7AndLowercasedEmail() {
-        UserRepository.User user = users.create("  Alice.Create@Example.COM ");
+        UserRepository.User user = users.create("  Alice.Create@Example.COM ", HASH);
 
         assertThat(user.id().version()).isEqualTo(7);
         assertThat(user.email()).isEqualTo("alice.create@example.com");
@@ -47,9 +55,9 @@ class UsersSchemaIT {
 
     @Test
     void emailIsUniqueIgnoringCase() {
-        users.create("bob.unique@example.com");
+        users.create("bob.unique@example.com", HASH);
 
-        assertThatThrownBy(() -> users.create("BOB.Unique@Example.com")).isInstanceOf(DuplicateKeyException.class);
+        assertThatThrownBy(() -> users.create("BOB.Unique@Example.com", HASH)).isInstanceOf(DuplicateKeyException.class);
     }
 
     @Test
@@ -77,6 +85,7 @@ class UsersSchemaIT {
     }
 
     private void insertRaw(UUID id, String email) {
-        jdbc.sql("INSERT INTO users (id, email) VALUES (:id, :email)").param("id", id).param("email", email).update();
+        jdbc.sql("INSERT INTO users (id, email, password_hash) VALUES (:id, :email, :hash)")
+                .param("id", id).param("email", email).param("hash", HASH).update();
     }
 }
