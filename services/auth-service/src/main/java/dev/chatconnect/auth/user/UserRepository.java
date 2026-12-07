@@ -48,6 +48,13 @@ public class UserRepository {
                 .optional();
     }
 
+    public Optional<User> findById(UUID id) {
+        return jdbc.sql("SELECT id, email, created_at FROM users WHERE id = :id")
+                .param("id", id)
+                .query(User.class)
+                .optional();
+    }
+
     public Optional<Credentials> findCredentials(String email) {
         return jdbc.sql("SELECT id, email, password_hash, created_at FROM users WHERE email = :email")
                 .param("email", normalize(email))

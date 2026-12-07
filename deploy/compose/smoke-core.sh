@@ -97,6 +97,20 @@ fi
 [[ $(call login "$email" "wrong-password-123") == 401 ]] || fail "wrong password != 401"
 [[ $(call login "nobody-$email" "wrong-password-123") == 401 ]] || fail "unknown email != 401"
 echo "   V2 applied; register 201, duplicate 409, login 200 + RS256 token (kid in JWKS, no email), wrong password 401, unknown email 401"
+cookie=$(curl -s -D - -o /dev/null -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$email\",\"password\":\"smoke-test-password\"}" http://localhost:8080/api/auth/v1/login \
+  | tr -d '\r' | sed -nE 's/^[Ss]et-[Cc]ookie: refresh_token=([^;]+);.*/\1/p')
+[[ ${#cookie} == 43 ]] || fail "login set no refresh cookie"
+refresh() { curl -s -o /dev/null -D "$1" -w '%{http_code}' -X "$2" -H "Cookie: refresh_token=$3" \
+  http://localhost:8080/api/auth/v1/refresh; }
+hdrs=$(mktemp)
+[[ $(refresh "$hdrs" POST "$cookie") == 200 ]] || fail "refresh != 200"
+next=$(tr -d '\r' < "$hdrs" | sed -nE 's/^[Ss]et-[Cc]ookie: refresh_token=([^;]+);.*/\1/p')
+[[ $(refresh /dev/null POST "$cookie") == 401 ]] || fail "replayed refresh != 401"
+[[ $(refresh /dev/null DELETE "$next") == 204 ]] || fail "logout != 204"
+[[ $(refresh /dev/null POST "$next") == 401 ]] || fail "refresh after logout != 401"
+rm -f "$hdrs"
+echo "   refresh cookie: rotate 200, replay 401, logout 204, refresh after logout 401 (P2.C4)"
 
 echo "== container hardening"
 for s in "${services[@]}"; do
