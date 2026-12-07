@@ -22,12 +22,6 @@ RUN --mount=type=cache,id=chatconnect-m2,target=/root/.m2,sharing=locked \
 
 # ---- runtime: JRE only, non-root, layers ordered from least to most frequently changed
 FROM eclipse-temurin:${JAVA_VERSION}-jre-noble
-ARG GIT_SHA=unknown
-ARG APP_VERSION=dev
-# version overrides the Ubuntu base image's own "24.04" label.
-LABEL org.opencontainers.image.version="${APP_VERSION}" \
-      org.opencontainers.image.title="chatconnect-gateway" \
-      org.opencontainers.image.revision="${GIT_SHA}"
 RUN groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home --shell /usr/sbin/nologin app
 WORKDIR /app
@@ -36,6 +30,14 @@ COPY --from=build /extract/dependencies/ ./
 COPY --from=build /extract/spring-boot-loader/ ./
 COPY --from=build /extract/snapshot-dependencies/ ./
 COPY --from=build /extract/application/ ./
+# Build metadata last: an ARG makes every later RUN/COPY miss the cache when its value
+# changes, and GIT_SHA changes on every commit (measured: all layers rebuilt).
+ARG GIT_SHA=unknown
+ARG APP_VERSION=dev
+# version overrides the Ubuntu base image's own "24.04" label.
+LABEL org.opencontainers.image.version="${APP_VERSION}" \
+      org.opencontainers.image.title="chatconnect-gateway" \
+      org.opencontainers.image.revision="${GIT_SHA}"
 USER 10001:10001
 EXPOSE 8080
 # Exec form: the JVM is PID 1 and gets SIGTERM directly (DEBT-4); "sh -c" would swallow it.
