@@ -14,6 +14,10 @@
 #   CHAT_SERVICE_URI=http://$(hostname -I | awk '{print $1}'):8082 \
 #     docker compose --profile core up -d gateway          # gateway -> the IDE-run JVM
 #   docker compose --profile core up -d gateway chat-service   # back to all-in-compose
+# auth-service in the IDE: also point both JWKS consumers at it, or every token check fails:
+#   HOST=$(hostname -I | awk '{print $1}')
+#   AUTH_SERVICE_URI=http://$HOST:8081 AUTH_JWKS_URI=http://$HOST:8081/api/auth/v1/jwks.json \
+#     docker compose --profile core up -d gateway chat-service
 # Not host.docker.internal: on Docker Desktop it resolves to the Windows host, not the WSL
 # distro, so it can't reach a JVM running in WSL (measured; ADR-004).
 name: chatconnect
@@ -60,7 +64,7 @@ services:
       AUTH_SERVICE_URI: ${AUTH_SERVICE_URI:-http://auth-service:8081}
       CHAT_SERVICE_URI: ${CHAT_SERVICE_URI:-http://chat-service:8082}
       # JWT verification keys straight from auth on the compose network (ADR-027), not via the edge.
-      AUTH_JWKS_URI: http://auth-service:8081/api/auth/v1/jwks.json
+      AUTH_JWKS_URI: ${AUTH_JWKS_URI:-http://auth-service:8081/api/auth/v1/jwks.json}
     # No depends_on: the gateway tolerates absent upstreams (503, ADR-023), and a hard dependency
     # would restart a service you stopped to run it from the IDE.
     ports: ["127.0.0.1:8080:8080"]
@@ -76,6 +80,8 @@ services:
     # One server, one database + role per service (ADR-025; I7). PG 16 per the MP stack ledger.
     image: postgres:16-alpine
     profiles: ["core"]
+    # terse: no DETAIL lines, which carry row values (e.g. the email on a duplicate-key error).
+    command: ["postgres", "-c", "log_error_verbosity=terse"]
     restart: unless-stopped
     # The image stops on SIGINT (fast shutdown); give it time to checkpoint instead of a SIGKILL.
     stop_grace_period: 30s
@@ -140,7 +146,7 @@ services:
       args: *build-args
     environment:
       <<: *common-env
-      AUTH_JWKS_URI: http://auth-service:8081/api/auth/v1/jwks.json
+      AUTH_JWKS_URI: ${AUTH_JWKS_URI:-http://auth-service:8081/api/auth/v1/jwks.json}
     ports: ["127.0.0.1:8082:8082"]
     healthcheck:
       test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:8082/actuator/health/readiness"]

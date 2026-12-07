@@ -90,6 +90,34 @@ class ChatSecurityTest {
         assertThat(TestJwks.fetches() - before).as("JWKS fetches for 5 requests").isZero();
     }
 
+    @Test
+    void tokenWithoutExpIsRejected() {
+        String forever = TestJwks.token(TestJwks.KEY, c -> c.expirationTime(null));
+
+        assertThat(get(ME, forever).getStatusCode().value()).isEqualTo(401);
+    }
+
+    @Test
+    void publicEndpointIgnoresAStaleAuthorizationHeader() {
+        assertThat(get("/api/chat/v1/ping", "stale.or.garbage").getStatusCode().value()).isEqualTo(200);
+        assertThat(get(ME, "stale.or.garbage").getStatusCode().value()).as("protected still checks it").isEqualTo(401);
+    }
+
+    @Test
+    void randomKidFloodCostsAtMostOneJwksFetch() {
+        get(ME, TestJwks.token("warm-up", List.of("USER")));
+        int before = TestJwks.fetches();
+        String payload = TestJwks.token("x", List.of("USER")).split("\\.")[1];
+
+        for (int i = 0; i < 20; i++) {
+            String header = java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(("{\"alg\":\"RS256\",\"kid\":\"random-" + i + "\"}").getBytes());
+            assertThat(get(ME, header + "." + payload + ".c2ln").getStatusCode().value()).isEqualTo(401);
+        }
+
+        assertThat(TestJwks.fetches() - before).as("JWKS fetches for 20 unknown kids").isLessThanOrEqualTo(1);
+    }
+
     private ResponseEntity<String> get(String path, String token) {
         HttpHeaders headers = new HttpHeaders();
         if (token != null) {

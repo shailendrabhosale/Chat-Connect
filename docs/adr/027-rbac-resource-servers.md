@@ -1,6 +1,6 @@
 # ADR-027: RBAC and JWT validation at every hop
 
-- **Status:** Accepted · 2026-12-07 · P2.C5
+- **Status:** Accepted · 2026-12-07 · P2.C5 · amended 2026-12-07 (P2.C5-fix, see the end)
 - **Numbering:** MP §7 assigns no ADR to P2.C5; 027 is the next free number. This implements ADR-005's zero-trust decision (I13).
 
 ## Context
@@ -42,3 +42,18 @@ P2.C5's AT is: no token 401, USER 403, ADMIN 200. I13 makes the gateway the **fi
 - **−** A revoked or downgraded user keeps their old token's roles until `exp` (≤ 15 min). The jti denylist comes at P21.
 - **−** A JWKS cache plus key rotation means a new `kid` must be published before signing with it (P21 overlapping keys). Nimbus re-fetches on an unknown kid.
 - **−** Duplication has passed the rule of three (ADR-001): the verification recipe now exists 3× (auth, chat, gateway) and the RFC 7807 advice/handlers 2× MVC + 1× reactive. A `shared/platform-web` starter needs an ADR when the 4th service arrives (DEBT-14, P9).
+
+## Amendment 2026-12-07 (P2.C5-fix, from REVIEW P2)
+Each finding was reproduced against the running stack, then fixed test-first:
+
+| Finding (reproduced) | Fix | Proof |
+|---|---|---|
+| A stale `Authorization` header made **public** endpoints 401: refresh with a valid cookie → 401 at the gateway and at auth. `permitAll` skips authorization only; the bearer filter still decodes any header. P5's interceptor would break refresh and login | one `PUBLIC` matcher per service, used **both** for `permitAll` and by a bearer resolver/converter that returns nothing for public requests | auth `SecurityIT`: login 200 / refresh 200 / register 201 / ping 200 with a stale header, protected endpoint still 401; gateway: the requests reach upstream; chat: ping 200; smoke: login with a stale header 200 |
+| **JWKS amplification:** 10 unauthenticated requests with random `kid`s → 11 fetches on auth. Spring's sources refetch on every unknown kid | `CooldownJwkSource` (chat + gateway): cached set (TTL 5 min); an unknown kid refetches at most once per **30 s**, otherwise "no key" → 401; refresh attempts are cooled down while a cache exists; **stale-if-error ≤ 1 h**; no usable set → `KeySourceException` → **503** (an auth outage never looks like bad tokens). The JWKS fetch is bounded: 1 s connect / 2 s read / 50 KiB | `CooldownJwkSourceTest` (7): a flood of 100 unknown kids costs 1 fetch, rotation is picked up after the cooldown, TTL refresh, an outage serves stale and isn't retried per request, stale expires, no cache → error. Integration: 20 random kids → ≤ 1 fetch (chat, gateway). **Mutation:** Spring's stock source → 20 fetches |
+| A signed token **without `exp`** was accepted (200): the timestamp validator checks exp only when present | `JwtClaimValidator<Instant>(exp, nonNull)` in the shared recipe (auth, chat, gateway) | no-exp token → 401 in auth, chat, gateway |
+| `AUTH_JWKS_URI` hardcoded in compose, breaking the IntelliJ workflow for auth (every token check → 503) | `${AUTH_JWKS_URI:-…}` plus the header recipe (`AUTH_SERVICE_URI` + `AUTH_JWKS_URI` → WSL IP) | auth run on the host: register 201, chat `/me` via the gateway 200, and the host JVM served both verifiers' JWKS fetches |
+
+Folded in: the smoke "tamper" was a no-op 1 time in 64 (it now flips the character deterministically); the smoke used a fixed password published in the repo and left ADMIN accounts behind (it now uses a random password per run and deletes its user); Postgres `DETAIL` lines logged emails (`log_error_verbosity=terse`: 0 `DETAIL` lines on a 409). gitleaks' `curl-auth-header` rule flagged the deliberately fake header in the smoke script; it carries an explicit `gitleaks:allow` with the reason.
+
+Servlet note: Spring Security 6.5's `NimbusJwtDecoder` has no `withJwkSource`, so chat builds a `DefaultJWTProcessor` (RS256 key selector over the cooldown source, Nimbus claim checks off) and passes it to `new NimbusJwtDecoder(processor)`. Spring's validators remain the single source of truth for claims.
+

@@ -5,6 +5,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import dev.chatconnect.auth.TestcontainersConfiguration;
+import dev.chatconnect.auth.token.SigningKey;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
 import java.util.Base64;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -35,6 +41,12 @@ class SecurityIT {
 
     @Autowired
     JdbcClient jdbc;
+
+    @Autowired
+    JwtEncoder encoder;
+
+    @Autowired
+    SigningKey signingKey;
 
     private final String clientIp = "198.51.100." + NEXT_IP.getAndIncrement();
 
@@ -96,6 +108,48 @@ class SecurityIT {
         assertThat(get("/api/auth/v1/jwks.json", null).getStatusCode().value()).isEqualTo(200);
         assertThat(get("/actuator/health/readiness", null).getStatusCode().value()).isEqualTo(200);
         assertThat(get("/no-such-page", null).getStatusCode().value()).as("non-API paths fall through to 404").isEqualTo(404);
+    }
+
+    @Test
+    void publicEndpointsIgnoreAStaleAuthorizationHeader() {
+        // P5's Axios interceptor attaches its (expired) access token to every call, /refresh included.
+        String email = newUser();
+        ResponseEntity<String> login = withStaleBearer(HttpMethod.POST, "/api/auth/v1/login",
+                JSON.createObjectNode().put("email", email).put("password", PASSWORD).toString(), null);
+        assertThat(login.getStatusCode().value()).isEqualTo(200);
+        String cookie = login.getHeaders().getFirst(HttpHeaders.SET_COOKIE).split(";")[0];
+
+        assertThat(withStaleBearer(HttpMethod.POST, "/api/auth/v1/refresh", null, cookie).getStatusCode().value()).isEqualTo(200);
+        assertThat(withStaleBearer(HttpMethod.POST, "/api/auth/v1/register",
+                JSON.createObjectNode().put("email", "stale-" + UUID.randomUUID() + "@example.com").put("password", PASSWORD).toString(),
+                null).getStatusCode().value()).isEqualTo(201);
+        assertThat(withStaleBearer(HttpMethod.GET, "/api/auth/v1/ping", null, null).getStatusCode().value()).isEqualTo(200);
+        assertThat(get(ADMIN_STATS, "stale.or.garbage").getStatusCode().value()).as("protected still checks it").isEqualTo(401);
+    }
+
+    @Test
+    void signedTokenWithoutExpIsRejected() {
+        JwtClaimsSet noExp = JwtClaimsSet.builder()
+                .issuer("chatconnect-auth").audience(java.util.List.of("chatconnect"))
+                .subject(UUID.randomUUID().toString()).claim("roles", java.util.List.of("USER", "ADMIN"))
+                .issuedAt(java.time.Instant.now()).build();
+        String forever = encoder.encode(JwtEncoderParameters.from(
+                JwsHeader.with(SignatureAlgorithm.RS256).keyId(signingKey.keyId()).build(), noExp)).getTokenValue();
+
+        assertThat(get(ADMIN_STATS, forever).getStatusCode().value()).isEqualTo(401);
+    }
+
+    private ResponseEntity<String> withStaleBearer(HttpMethod method, String path, String json, String cookie) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("stale.or.garbage");
+        headers.set("X-Forwarded-For", clientIp);
+        if (json != null) {
+            headers.setContentType(MediaType.APPLICATION_JSON);
+        }
+        if (cookie != null) {
+            headers.add(HttpHeaders.COOKIE, cookie);
+        }
+        return http.exchange(path, method, new HttpEntity<>(json, headers), String.class);
     }
 
     private String newUser() {
