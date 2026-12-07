@@ -14,8 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
-  # Superseded PR pushes are cancelled; main runs always finish.
+  # PRs: one group per PR, and superseded runs are cancelled. Pushes to main: one group per run.
+  # GitHub cancels a *pending* run in a shared group whenever a newer one queues, even without
+  # cancel-in-progress, and each main run builds only the modules its own push changed.
+  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-main-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -30,6 +32,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: test change detection
+        run: .github/scripts/changed-modules-test.sh
       - id: detect
         name: detect changed modules
         env:

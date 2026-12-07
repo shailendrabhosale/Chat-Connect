@@ -2,7 +2,8 @@
 # Prints "modules=<JSON array>" (for $GITHUB_OUTPUT): the Maven modules a change touches (ADR-024).
 #   changed-modules.sh <base-sha> <head-sha>
 # - Shared build inputs (root POM, wrapper, CI itself) rebuild every module (ADR-001).
-# - A file under services/<m>/ rebuilds <m>; deleted modules are ignored.
+# - A file under services/<m>/ rebuilds <m>; deleted modules are ignored. A file moved between
+#   modules rebuilds both (--no-renames lists the old and the new path).
 # - Anything else (docs, compose, ADRs) builds nothing; the gitleaks scan still runs.
 # - A missing or all-zero base (first push of a branch) rebuilds everything.
 set -euo pipefail
@@ -15,7 +16,8 @@ to_json() { printf '%s\n' "$@" | sed '/^$/d' | sort -u | awk 'BEGIN { printf "["
 if [[ -z $base || $base =~ ^0+$ ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
   modules=$(all_modules)
 else
-  changed=$(git diff --name-only "${base}...${head}")
+  # -z: no path quoting, so non-ASCII or quote characters in names can't hide a module.
+  changed=$(git diff --name-only --no-renames -z "${base}...${head}" | tr '\0' '\n')
   if grep -qE '^(pom\.xml|mvnw|mvnw\.cmd|\.mvn/|\.github/)' <<<"$changed"; then
     modules=$(all_modules)
   else
