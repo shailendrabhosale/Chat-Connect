@@ -30,9 +30,9 @@ class UsersSchemaIT {
     UserRepository users;
 
     @Test
-    void flywayAppliedV1AndV2() {
-        assertThat(jdbc.sql("SELECT version || ':' || success FROM flyway_schema_history WHERE version IN ('1', '2') ORDER BY installed_rank")
-                .query(String.class).list()).containsExactly("1:true", "2:true");
+    void flywayAppliedV1ToV3() {
+        assertThat(jdbc.sql("SELECT version || ':' || success FROM flyway_schema_history WHERE version IN ('1', '2', '3') ORDER BY installed_rank")
+                .query(String.class).list()).containsExactly("1:true", "2:true", "3:true");
     }
 
     @Test

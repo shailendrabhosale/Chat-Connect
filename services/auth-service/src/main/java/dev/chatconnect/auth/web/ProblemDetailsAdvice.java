@@ -2,6 +2,7 @@ package dev.chatconnect.auth.web;
 
 import dev.chatconnect.auth.account.EmailTakenException;
 import dev.chatconnect.auth.account.InvalidCredentialsException;
+import dev.chatconnect.auth.session.InvalidRefreshTokenException;
 import dev.chatconnect.auth.throttle.ThrottledException;
 import java.net.URI;
 import java.util.List;
@@ -42,6 +43,11 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidCredentialsException.class)
     ResponseEntity<Object> invalidCredentials(InvalidCredentialsException e, WebRequest request) {
         return problem(HttpStatus.UNAUTHORIZED, "invalid-credentials", "Invalid email or password", new HttpHeaders(), request);
+    }
+
+    @ExceptionHandler(InvalidRefreshTokenException.class)
+    ResponseEntity<Object> invalidRefresh(InvalidRefreshTokenException e, WebRequest request) {
+        return problem(HttpStatus.UNAUTHORIZED, "invalid-refresh-token", "Refresh token invalid or expired", new HttpHeaders(), request);
     }
 
     @ExceptionHandler(ThrottledException.class)
