@@ -1,6 +1,6 @@
 # ADR-023: Gateway routing, timeouts and edge errors
 
-- **Status:** Accepted · 2026-11-27 · P1.C3
+- **Status:** Accepted · 2026-11-27 · P1.C3 · amended 2026-12-07 (P1.C3-fix, see the end)
 - **Numbering:** MP §7 reserves 001–021 for named conflicts, and 022 is earmarked for the CLAUDE.md split (D3), so this takes the first free number.
 - **Implements:** I14 at the edge; MP §0 RFC 7807 default for errors the gateway itself produces.
 
@@ -28,15 +28,15 @@ Spring Cloud Gateway 4.3.5 defaults, read from its configuration metadata and ob
 
 | Failure | Status | Slug | Log |
 |---|---|---|---|
-| connect refused, connect timeout, name doesn't resolve (a stopped container's Docker DNS name) | 503 | `upstream-unavailable` | WARN, route id + error type, no stack |
+| connect refused, connect timeout, no route to host, port unreachable, name doesn't resolve (a stopped container's Docker DNS name), anywhere in the cause chain | 503 | `upstream-unavailable` | WARN, route id + error type, no stack |
 | response timeout | 504 | `upstream-timeout` | WARN |
-| downstream closed the connection before or while answering | 502 | `upstream-bad-response` | WARN |
+| connected, then the exchange broke: premature close, connection reset by peer, any other I/O failure | 502 | `upstream-bad-response` | WARN |
 | Spring `ErrorResponse` (no route 404, 405, …) | its status | reason phrase, kebab-case | access line only |
 | anything else | 500 | `internal-error` | ERROR + stack |
 
 - 503 rather than 502 for refused connections: it means "temporary, retry later" and matches P7.C3's fail-fast 503. 502 is reserved for a downstream that answered badly.
 - **Downstream responses, including their own problem bodies, pass through untouched.** The owning service authors its errors.
-- **One classifier (`GatewayProblem`)** feeds both the response and the access log, so the logged status is always the returned one (tested).
+- **One classifier (`GatewayProblem`)** feeds both the response and the access log. Precedence: unreachable (anywhere in the chain) → framework status (504 timeout, 404 …) → I/O failure → bug. When the gateway renders the error, the logged status is the returned one. Once the response is committed, the client already has the downstream's status, and the access log records that (tested).
 - `X-Trace-Id` is set at **commit time**, so the edge value wins over a downstream copy and survives error rendering. That makes it exactly one header value.
 - **Ping endpoints:** `GET /api/auth/v1/ping` and `GET /api/chat/v1/ping` return `{"service","status":"ok"}`. They're unauthenticated and give the P1.C3 AT and the P6.C3 smoke a 200 through the edge. They aren't probes; probes stay on `/actuator`.
 
@@ -53,3 +53,11 @@ Spring Cloud Gateway 4.3.5 defaults, read from its configuration metadata and ob
 - **−** SCG appends the client's `X-Forwarded-For` rather than replacing it. Anything keyed on client IP (P2.C2 login throttle, P15 rate limits) must take the right-most trusted hop, never the left-most (DEBT-5).
 - **Deadline nesting:** architecture §5.1 proposes PG `statement_timeout` 5 s + pool acquire 2 s behind this 5 s gateway timeout, which breaks §5.1's own nesting rule (DEBT-6, fix at P2.C1).
 - **Measurement rule:** on this WSL2 host, curl 8.5.0's `time_total` under-reports by 0.2–0.4 s (4.62–4.80 s against 5.00 s server-side, where server-side is a lower bound for any client). Timings come from server-side durations or a monotonic wrapper, never from curl (I15).
+
+## Amendment 2026-12-07 (P1.C3-fix, from REVIEW P1)
+Reproduced with a raw-socket upstream (`GatewayUpstreamBreaksTest`) and new rows in `GatewayProblemTest` before fixing:
+- **TCP reset before any response:** Netty raised `Errors$NativeIoException` (connection reset by peer), which became **500 plus an ERROR "unhandled gateway error"**. Now 502 `upstream-bad-response`.
+- **No route to host / port unreachable:** these extend `SocketException`, not `ConnectException`, so they became **500**. They're now 503. This happens in the IDE workflow when the WSL IP changes.
+- **Upstream dies after commit** (200 headers plus part of the body reached the client): the access log said **502**; it now logs the 200 the client actually got.
+- **Not reproduced:** a 502 carrying both `Transfer-Encoding` and `Content-Length` (chunked upstream dying before its first chunk). The gateway sends a valid message. The test stays as a guard; no code change.
+

@@ -68,8 +68,7 @@ public class RequestTraceFilter implements WebFilter, Ordered {
             long startNanos = System.nanoTime();
             return chain.filter(exchange)
                     .doOnSuccess(ignored -> logCompletion(exchange, observation, statusOf(exchange), startNanos))
-                    .doOnError(error -> logCompletion(
-                            exchange, observation, GatewayProblem.of(error).status().value(), startNanos))
+                    .doOnError(error -> logCompletion(exchange, observation, statusAfter(exchange, error), startNanos))
                     .doOnCancel(() -> logCompletion(exchange, observation, CLIENT_CLOSED_REQUEST, startNanos));
         });
     }
@@ -82,6 +81,14 @@ public class RequestTraceFilter implements WebFilter, Ordered {
             Span span = tracer.currentSpan();
             return span == null || span.context().traceId().isEmpty() ? null : span.context().traceId();
         }
+    }
+
+    /**
+     * Uncommitted: the error handler renders what GatewayProblem says. Committed: the client already
+     * got the downstream's status (and a truncated body); log what it actually received.
+     */
+    private static int statusAfter(ServerWebExchange exchange, Throwable error) {
+        return exchange.getResponse().isCommitted() ? statusOf(exchange) : GatewayProblem.of(error).status().value();
     }
 
     private static int statusOf(ServerWebExchange exchange) {
