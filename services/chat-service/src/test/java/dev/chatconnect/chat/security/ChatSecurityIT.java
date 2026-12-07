@@ -9,7 +9,9 @@ import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import dev.chatconnect.chat.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
+import org.springframework.context.annotation.Import;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -23,7 +25,8 @@ import org.springframework.test.context.DynamicPropertySource;
 
 /** P2.C5 (I13): chat-service verifies tokens itself, via JWKS, with the shared recipe. */
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-class ChatSecurityTest {
+@Import(TestcontainersConfiguration.class)
+class ChatSecurityIT {
 
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final String ME = "/api/chat/v1/me";

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import dev.chatconnect.chat.TestcontainersConfiguration;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -19,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -29,7 +31,8 @@ import org.springframework.http.ResponseEntity;
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureObservability(metrics = false) // Boot's test support swaps in a no-op tracer unless asked
 @ExtendWith(OutputCaptureExtension.class)
-class ObservabilityTest {
+@Import(TestcontainersConfiguration.class)
+class ObservabilityIT {
 
     private static final String SERVICE = "chat-service";
     private static final Pattern TRACE_ID = Pattern.compile("[0-9a-f]{32}");
@@ -173,7 +176,7 @@ class ObservabilityTest {
     }
 
     private static List<JsonNode> jsonLines(CapturedOutput output, int mark) {
-        return output.getOut().substring(mark).lines().filter(l -> !l.isBlank()).map(ObservabilityTest::parse).toList();
+        return output.getOut().substring(mark).lines().filter(l -> !l.isBlank()).map(ObservabilityIT::parse).toList();
     }
 
     private static JsonNode parse(String line) {

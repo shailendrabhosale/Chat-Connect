@@ -267,8 +267,8 @@ Local resource envelope: WSL capped at 10 GB RAM and 4 GB swap (`.wslconfig`). T
 
 | Gate | Decision | Options | Leaning (not decided) |
 |---|---|---|---|
-| P3.C1 | Message identity + seq semantics | (a) PK `(conversation_id, seq)`; (b) surrogate UUID PK + unique `(conversation_id, seq)` | (a): keyset history reads one index range; maps 1:1 to the Mongo unique index (P13) and the ES doc id `conv:seq` (P14); P26 thread parents are already `(conv, seq)` |
-| P3.C1 | Counter location | (a) `conversations.last_seq`; (b) separate counter table | (a): one row lock, and the same row carries the conversation-list sort key |
+| P3.C1 | Message identity + seq semantics | (a) PK `(conversation_id, seq)`; (b) surrogate UUID PK + unique `(conversation_id, seq)` | **decided 2026-12-07: (a)**, enforced by schema triggers (ADR-008) |
+| P3.C1 | Counter location | (a) `conversations.last_seq`; (b) separate counter table | **decided 2026-12-07: (a)** (ADR-008) |
 | P4.C2 | Frame protocol v1 | (a) `type` field only; (b) subprotocol `chatconnect.v1` negotiated at handshake + `type` | (b): the version is negotiated before any frame, and v2 can coexist |
 | P8.C1 | Envelope, topic names, partitions | JSON + contract tests (MP) vs Avro + registry (V6) | JSON per MP §6 |
 | P13.C5 | Store cutover | per MP | — |
