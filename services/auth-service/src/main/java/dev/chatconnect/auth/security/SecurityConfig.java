@@ -13,7 +13,12 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenResolver;
+import org.springframework.security.oauth2.server.resource.web.DefaultBearerTokenResolver;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 
 /**
  * auth-service as a resource server (ADR-027, I13). Public: register, login, refresh (cookie-
@@ -27,22 +32,41 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableMethodSecurity
 class SecurityConfig {
 
+    private static final PathPatternRequestMatcher.Builder PATHS = PathPatternRequestMatcher.withDefaults();
+
+    /** One definition, used for both permitAll and the bearer resolver, so the two can't drift. */
+    static final RequestMatcher PUBLIC = new OrRequestMatcher(
+            PATHS.matcher(HttpMethod.POST, "/api/auth/v1/register"),
+            PATHS.matcher(HttpMethod.POST, "/api/auth/v1/login"),
+            PATHS.matcher("/api/auth/v1/refresh"), // POST rotate, DELETE logout: cookie-authenticated (ADR-006)
+            PATHS.matcher(HttpMethod.GET, "/api/auth/v1/jwks.json"),
+            PATHS.matcher(HttpMethod.GET, "/api/auth/v1/ping"));
+
     @Bean
     SecurityFilterChain api(HttpSecurity http, SecurityProblems problems) throws Exception {
         http.csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(a -> a
-                        .requestMatchers(HttpMethod.POST, "/api/auth/v1/register", "/api/auth/v1/login").permitAll()
-                        .requestMatchers("/api/auth/v1/refresh").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/auth/v1/jwks.json", "/api/auth/v1/ping").permitAll()
+                        .requestMatchers(PUBLIC).permitAll()
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .oauth2ResourceServer(o -> o
+                        .bearerTokenResolver(ignoringPublicEndpoints())
                         .jwt(jwt -> jwt.jwtAuthenticationConverter(JwtVerification.rolesConverter()))
                         .authenticationEntryPoint(problems)
                         .accessDeniedHandler(problems))
                 .exceptionHandling(e -> e.authenticationEntryPoint(problems).accessDeniedHandler(problems));
         return http.build();
+    }
+
+    /**
+     * permitAll only skips authorization: the bearer filter would still decode any Authorization
+     * header and reject a stale token before the endpoint runs (REVIEW P2). The SPA attaching its
+     * expired access token to /refresh or /login must not block them.
+     */
+    static BearerTokenResolver ignoringPublicEndpoints() {
+        DefaultBearerTokenResolver standard = new DefaultBearerTokenResolver();
+        return request -> PUBLIC.matches(request) ? null : standard.resolve(request);
     }
 
     @Bean

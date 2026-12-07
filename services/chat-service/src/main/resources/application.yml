@@ -49,4 +49,8 @@ chat:
     # I14: Boot's auto-configured JWKS client has no timeouts.
     jwks-connect-timeout: 1s
     jwks-read-timeout: 2s
+    # Refetch budget (CooldownJwkSource): unknown kids can't make us hammer auth-service.
+    jwks-cache-ttl: 5m
+    jwks-refetch-cooldown: 30s
+    jwks-max-stale: 1h
 

@@ -13,5 +13,8 @@ public record GatewaySecurityProperties(
         @NotBlank String issuer,
         @NotBlank String audience,
         @NotNull Duration jwksConnectTimeout,
-        @NotNull Duration jwksReadTimeout) {
+        @NotNull Duration jwksReadTimeout,
+        @NotNull Duration jwksCacheTtl,
+        @NotNull Duration jwksRefetchCooldown,
+        @NotNull Duration jwksMaxStale) {
 }

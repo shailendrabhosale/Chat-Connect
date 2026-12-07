@@ -76,4 +76,8 @@ gateway:
     audience: chatconnect
     jwks-connect-timeout: 1s
     jwks-read-timeout: 2s
+    # Refetch budget (CooldownJwkSource): unknown kids can't make the edge hammer auth-service.
+    jwks-cache-ttl: 5m
+    jwks-refetch-cooldown: 30s
+    jwks-max-stale: 1h
 

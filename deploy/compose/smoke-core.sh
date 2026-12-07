@@ -81,12 +81,14 @@ v2=$(compose exec -T postgres psql -U postgres -d authdb -tAc \
   "SELECT version || ':' || success FROM flyway_schema_history WHERE version = '2'")
 [[ $v2 == "2:true" ]] || fail "Flyway V2 not applied in authdb (got '$v2')"
 email="smoke-$(date +%s%N)@example.com"
+# Random per run: the script is public, so a fixed password would be a published credential.
+pw="smoke-$(head -c 18 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')"
 call() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' \
   -d "{\"email\":\"$2\",\"password\":\"$3\"}" "http://localhost:8080/api/auth/v1/$1"; }
-[[ $(call register "$email" "smoke-test-password") == 201 ]] || fail "register != 201"
-[[ $(call register "$email" "smoke-test-password") == 409 ]] || fail "duplicate register != 409"
-[[ $(call login "$email" "smoke-test-password") == 200 ]] || fail "login != 200"
-token=$(curl -s -H 'Content-Type: application/json' -d "{\"email\":\"$email\",\"password\":\"smoke-test-password\"}" \
+[[ $(call register "$email" "$pw") == 201 ]] || fail "register != 201"
+[[ $(call register "$email" "$pw") == 409 ]] || fail "duplicate register != 409"
+[[ $(call login "$email" "$pw") == 200 ]] || fail "login != 200"
+token=$(curl -s -H 'Content-Type: application/json' -d "{\"email\":\"$email\",\"password\":\"$pw\"}" \
   http://localhost:8080/api/auth/v1/login | sed -E 's/.*"accessToken":"([^"]+)".*/\1/')
 b64url() { local s=${1//-/+}; s=${s//_//}; while (( ${#s} % 4 )); do s+="="; done; base64 -d <<<"$s" 2>/dev/null; }
 kid=$(b64url "${token%%.*}" | sed -E 's/.*"kid":"([^"]+)".*/\1/')
@@ -98,7 +100,7 @@ fi
 [[ $(call login "nobody-$email" "wrong-password-123") == 401 ]] || fail "unknown email != 401"
 echo "   V2 applied; register 201, duplicate 409, login 200 + RS256 token (kid in JWKS, no email), wrong password 401, unknown email 401"
 cookie=$(curl -s -D - -o /dev/null -H 'Content-Type: application/json' \
-  -d "{\"email\":\"$email\",\"password\":\"smoke-test-password\"}" http://localhost:8080/api/auth/v1/login \
+  -d "{\"email\":\"$email\",\"password\":\"$pw\"}" http://localhost:8080/api/auth/v1/login \
   | tr -d '\r' | sed -nE 's/^[Ss]et-[Cc]ookie: refresh_token=([^;]+);.*/\1/p')
 [[ ${#cookie} == 43 ]] || fail "login set no refresh cookie"
 refresh() { curl -s -o /dev/null -D "$1" -w '%{http_code}' -X "$2" -H "Cookie: refresh_token=$3" \
@@ -113,7 +115,7 @@ rm -f "$hdrs"
 echo "   refresh cookie: rotate 200, replay 401, logout 204, refresh after logout 401 (P2.C4)"
 
 echo "== RBAC + resource servers through the gateway (P2.C5)"
-bearer() { curl -s -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"smoke-test-password\"}" \
+bearer() { curl -s -H 'Content-Type: application/json' -d "{\"email\":\"$1\",\"password\":\"$pw\"}" \
   http://localhost:8080/api/auth/v1/login | sed -E 's/.*"accessToken":"([^"]+)".*/\1/'; }
 status() { curl -s -o /dev/null -w '%{http_code}' ${2:+-H "Authorization: Bearer $2"} "http://localhost:8080$1"; }
 [[ $(status /api/chat/v1/me) == 401 ]] || fail "no token != 401"
@@ -123,8 +125,16 @@ user_token=$(bearer "$email")
 [[ $(status /api/auth/v1/admin/stats "$user_token") == 403 ]] || fail "USER on admin != 403"
 compose exec -T postgres psql -U postgres -d authdb -qc "UPDATE users SET roles = '{USER,ADMIN}' WHERE email = '$email'" >/dev/null
 [[ $(status /api/auth/v1/admin/stats "$(bearer "$email")") == 200 ]] || fail "ADMIN on admin != 200"
-[[ $(status /api/chat/v1/me "${user_token%?}x") == 401 ]] || fail "tampered token != 401"
-echo "   no token 401, USER: chat /me 200 + admin 403, ADMIN: admin 200, tampered 401"
+# Flip the last signature char deterministically (setting it to a fixed char is a no-op 1 time in 64).
+last=${user_token: -1}; [[ $last == A ]] && flip=B || flip=A
+[[ $(status /api/chat/v1/me "${user_token%?}$flip") == 401 ]] || fail "tampered token != 401"
+stale_header="Authorization: Bearer stale.or.garbage" # gitleaks:allow deliberately invalid token
+[[ $(curl -s -o /dev/null -w '%{http_code}' -X POST -H "$stale_header" \
+  http://localhost:8080/api/auth/v1/login -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$email\",\"password\":\"$pw\"}") == 200 ]] || fail "login with a stale bearer header != 200"
+# No ADMIN accounts left behind (this script will also run against deployed envs at P6).
+compose exec -T postgres psql -U postgres -d authdb -qc "DELETE FROM users WHERE email = '$email'" >/dev/null
+echo "   no token 401, USER: chat /me 200 + admin 403, ADMIN: admin 200, tampered 401, stale header on login 200; smoke user deleted"
 
 echo "== container hardening"
 for s in "${services[@]}"; do

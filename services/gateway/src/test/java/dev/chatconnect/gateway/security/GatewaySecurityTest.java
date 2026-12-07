@@ -127,6 +127,42 @@ class GatewaySecurityTest {
                 .isEqualTo(401);
     }
 
+    @Test
+    void publicEndpointsIgnoreAStaleAuthorizationHeader() {
+        // The SPA's interceptor attaches its expired token to everything, /refresh included.
+        String stale = "stale.or.garbage";
+        assertThat(web.post().uri("/api/auth/v1/refresh").headers(h -> h.setBearerAuth(stale))
+                .exchange().returnResult(String.class).getStatus().value()).isEqualTo(200);
+        assertThat(web.post().uri("/api/auth/v1/login").headers(h -> h.setBearerAuth(stale))
+                .contentType(MediaType.APPLICATION_JSON).bodyValue("{}")
+                .exchange().returnResult(String.class).getStatus().value()).isEqualTo(200);
+        assertThat(get("/api/chat/v1/ping", stale).getStatus().value()).isEqualTo(200);
+        assertThat(hits.get()).as("all three reached the service").isEqualTo(3);
+        assertThat(get("/api/chat/v1/me", stale).getStatus().value()).as("protected still checks it").isEqualTo(401);
+    }
+
+    @Test
+    void tokenWithoutExpIsRejected() {
+        assertThat(get("/api/chat/v1/me", TestJwks.token(TestJwks.KEY, c -> c.expirationTime(null))).getStatus().value())
+                .isEqualTo(401);
+        assertThat(hits.get()).isZero();
+    }
+
+    @Test
+    void randomKidFloodCostsAtMostOneJwksFetch() {
+        get("/api/chat/v1/me", TestJwks.token("warm-up", List.of("USER")));
+        int before = TestJwks.fetches();
+        String payload = TestJwks.token("x", List.of("USER")).split("\\.")[1];
+
+        for (int i = 0; i < 20; i++) {
+            String header = java.util.Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(("{\"alg\":\"RS256\",\"kid\":\"random-" + i + "\"}").getBytes());
+            assertThat(get("/api/chat/v1/me", header + "." + payload + ".c2ln").getStatus().value()).isEqualTo(401);
+        }
+
+        assertThat(TestJwks.fetches() - before).as("JWKS fetches for 20 unknown kids").isLessThanOrEqualTo(1);
+    }
+
     private EntityExchangeResult<String> get(String path, String token) {
         return web.get().uri(path)
                 .headers(h -> {
