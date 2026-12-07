@@ -1,6 +1,8 @@
 # ChatConnect local stack (ADR-004). Run from this directory:
 #   docker compose --profile core up -d --build --wait
-# Profiles: core = gateway + services (P1); events, data, obs arrive with their phases.
+# Profiles: core = gateway + services + postgres; events, data, obs arrive with their phases.
+# Secrets: deploy/compose/.env (gitignored, chmod 600) holds POSTGRES_PASSWORD and AUTH_DB_PASSWORD.
+# smoke-core.sh creates it with random values if it is missing (I11: never in git).
 # Rule: core + at most 2 heavy profiles at once; the service under work runs from IntelliJ.
 #
 # IDE workflow (ADR-004), e.g. chat-service:
@@ -65,6 +67,37 @@ services:
       start_period: 60s
       start_interval: 2s
 
+  postgres:
+    # One server, one database + role per service (ADR-025; I7). PG 16 per the MP stack ledger.
+    image: postgres:16-alpine
+    profiles: ["core"]
+    restart: unless-stopped
+    # The image stops on SIGINT (fast shutdown); give it time to checkpoint instead of a SIGKILL.
+    stop_grace_period: 30s
+    mem_limit: 256m
+    memswap_limit: 256m
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?missing: run deploy/compose/smoke-core.sh or create deploy/compose/.env}"
+      AUTH_DB_PASSWORD: "${AUTH_DB_PASSWORD:?missing: run deploy/compose/smoke-core.sh or create deploy/compose/.env}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    # 15432: 5432 is taken on the Windows host (a local PostgreSQL 18). Loopback only.
+    ports: ["127.0.0.1:15432:5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
   auth-service:
     <<: *spring-service
     image: chatconnect/auth-service:${IMAGE_TAG:-dev}
@@ -72,8 +105,14 @@ services:
       context: ../..
       dockerfile: services/auth-service/Dockerfile
       args: *build-args
+    # A hard dependency: no DB, no readiness (unlike gateway -> services, which degrade to 503).
+    depends_on:
+      postgres:
+        condition: service_healthy
     environment:
       <<: *common-env
+      AUTH_DB_URL: jdbc:postgresql://postgres:5432/authdb
+      AUTH_DB_PASSWORD: "${AUTH_DB_PASSWORD:?missing: run deploy/compose/smoke-core.sh or create deploy/compose/.env}"
     # Loopback only: Docker-published ports bypass host firewalls, so never bind 0.0.0.0.
     ports: ["127.0.0.1:8081:8081"]
     healthcheck:
@@ -101,3 +140,6 @@ services:
       retries: 3
       start_period: 60s
       start_interval: 2s
+
+volumes:
+  pgdata:

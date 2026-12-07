@@ -10,6 +10,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export GIT_SHA="${GIT_SHA:-$(git rev-parse --short HEAD 2>/dev/null || echo dev)}"
 
+# Local secrets (I11): created once with random values, gitignored, owner-only.
+if [[ ! -f .env ]]; then
+  ( umask 077
+    printf 'POSTGRES_PASSWORD=%s\nAUTH_DB_PASSWORD=%s\n' \
+      "$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" \
+      "$(head -c 24 /dev/urandom | base64 | tr -dc 'A-Za-z0-9')" > .env )
+  echo "== created deploy/compose/.env with random passwords (gitignored)"
+fi
+
 compose() { docker compose --profile core "$@"; }
 fail() { echo "FAIL: $*" >&2; exit 1; }
 now() { date +%s.%N; }
@@ -45,6 +54,17 @@ for svc in auth chat; do
   await_log "$svc-service" "\"traceId\":\"$trace\"" || fail "traceId $trace missing from $svc-service logs"
   echo "   /api/$svc/v1/ping 200; traceId $trace in gateway + $svc-service logs"
 done
+
+echo "== database (P2.C1)"
+v1=$(compose exec -T postgres psql -U postgres -d authdb -tAc \
+  "SELECT version || ':' || success FROM flyway_schema_history WHERE version = '1'")
+[[ $v1 == "1:true" ]] || fail "Flyway V1 not applied in authdb (got '$v1')"
+ready=$(curl -fsS http://localhost:8081/actuator/health/readiness) || fail "auth-service readiness"
+[[ $ready == '{"status":"UP"}' ]] || fail "auth-service readiness: $ready"
+public_connect=$(compose exec -T postgres psql -U postgres -tAc \
+  "SELECT has_database_privilege('public', 'authdb', 'CONNECT')")
+[[ $public_connect == "f" ]] || fail "PUBLIC can connect to authdb (I7)"
+echo "   authdb: Flyway V1 applied; auth readiness (incl. db) UP; PUBLIC can't connect"
 
 echo "== container hardening"
 for s in "${services[@]}"; do

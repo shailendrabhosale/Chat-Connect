@@ -112,7 +112,7 @@ flowchart LR
 | realtime → chat SendMessage | gRPC | P10.C2 | 1 s | ≤2, same clientMsgId | I1 makes it a replay |
 | search → chat ListMyConversationIds | gRPC | P14.C3 | 300 ms, cached | ≤2 | read-only |
 | notification → realtime GetPresence | gRPC | P16.C1 | 200 ms | ≤1 | read-only |
-| service → own PG | JDBC | P2 | pool acquire 2 s, `statement_timeout` 5 s | none (txn) | — |
+| service → own PG | JDBC | P2.C1 | pool acquire 1 s, `statement_timeout` 3 s, socket 4 s (ADR-025; DEBT-6 closed) | none (txn) | — |
 
 Example for V1: Axios 10 s > gateway 5 s > chat→auth with 3 attempts ≈ 1.5 s + backoff. The budgets nest.
 
