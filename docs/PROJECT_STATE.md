@@ -16,30 +16,26 @@
 ## P0 environment (verified 2026-11-27 from this machine)
 | Item | State | Status |
 |---|---|---|
-| Host | Windows 11, 15.8 GB RAM, 16 logical CPUs; C: 16.6 GB free, D: 77.1 GB free | ok |
-| WSL | 2.6.3, Ubuntu 24.04.3 (default distro), systemd on; `.wslconfig` memory=10GB, swap=4GB → 9,944 MiB RAM + 4,096 MiB swap | done |
+| WSL | 2.6.3, Ubuntu 24.04.3 (default distro), systemd on; memory and swap capped in `.wslconfig` | done |
 | JDKs in WSL | Ubuntu OpenJDK 8, 17.0.21, 21.0.13; `java`/`javac` alternatives manual → **17** (they were switched to 21 between 11-27 and 12-05, which made `./mvnw` fail the enforcer; restored 2026-12-07). `~/.bashrc` derives `JAVA_HOME` from `javac` (the line appears 3×, lines 119-121) | done |
 | JDKs on Windows | Temurin 17.0.16, 21.0.8; Windows `JAVA_HOME` = 21 | not used (D4 = WSL) |
-| Docker | Docker Desktop engine 29.9.3; WSL integration for Ubuntu on (`/var/run/docker.sock` present); its disk image is no longer under `%LOCALAPPDATA%\Docker\wsl\disk` (moved; new location not checked) | done |
-| Ubuntu disk | still on C: (`%LOCALAPPDATA%\wsl\{03fdfa68…}`) | optional: `wsl --shutdown`, then `wsl --manage Ubuntu --move D:\WSL\Ubuntu` |
+| Docker | Docker Desktop engine 29.9.3; WSL integration for Ubuntu on (`/var/run/docker.sock` present) | done |
 | Maven | system 3.8.7 in WSL; project uses `./mvnw` → 3.9.16 | ok |
 | `unzip` in WSL | installed 2026-11-27; `./mvnw` downloads + checksum-verifies Maven 3.9.16 from a clean cache | done |
 | Node | absent | needed by P5 |
 | Working folder | **`~/code/chatconnect`** (WSL), branch `main`, synced to `9d132b7`; git `filemode=true`, `ignorecase=false`, `autocrlf=input`; no remote yet (GitHub at P1.C5) | done |
-| Previous folder | `D:\SHAILU\Projects\chatconnect`: holds `9d132b7` only and won't receive further work | yours to archive or delete |
 | Claude Code CLI in WSL | installed | done |
 | GitHub | remote `origin` = `https://github.com/shailendrabhosale/Chat-Connect` (public). `gh` 2.45.0 signed in with a classic token (scopes `repo`, `workflow`, `read:org`, `gist`; 30 days → **renew ~2026-12-27**). `gh auth setup-git` is the git credential helper. Device login (`--web`) fails with `slow_down` on this gh version | done |
-| IntelliJ | — | open `\\wsl.localhost\Ubuntu\home\algosatan\code\chatconnect` with the WSL JDK 17 as project SDK |
-| Docker Desktop ports | published ports are bound on **Windows**, so a port free in WSL can still be busy (18080 was, PID 18008). Check both sides: `ss -tln` and `netstat.exe -ano`. Containers reach a WSL-run JVM only via the WSL eth0 IP, not via `host.docker.internal` (ADR-004) | known |
-| Shell | `~/.bashrc` line 119 `cd /mnt/d/shailu/prog_practices/java/` | note: new WSL terminals start on /mnt/d, so `cd ~/code/chatconnect` first |
+| IntelliJ | — | open the working folder through `\\wsl.localhost` with the WSL JDK 17 as project SDK |
+| Docker Desktop ports | published ports are bound on **Windows**, so a port free in WSL can still be busy (18080 was). Check both sides: `ss -tln` and `netstat.exe -ano`. Containers reach a WSL-run JVM only via the WSL eth0 IP, not via `host.docker.internal` (ADR-004) | known |
 
-**P0 AT (in WSL), 2026-11-27:** `java`/`javac` 17.0.21 ✓ · `docker info` → 29.9.3 Docker Desktop ✓ · 9,944 MiB RAM ✓ · branch `main` ✓
+**P0 AT (in WSL), 2026-11-27:** `java`/`javac` 17.0.21 ✓ · `docker info` → 29.9.3 Docker Desktop ✓ · branch `main` ✓
 
 ## Open decisions
 - ~~D1: Spring Boot line~~ **Decided 2026-11-27: Boot 3.5.16, stay on 3.x** (your call: stability). The risk is tracked as DEBT-1.
 - ~~D2: Docker runtime~~ **Decided 2026-11-27: Docker Desktop's engine** (already installed). It stands in for MP §0's "Docker Engine inside WSL2". Trade-offs: Desktop's Windows-side processes use some RAM, and the prod VM (P6) will run plain Docker Engine, so compose files must not rely on Desktop-only features such as `host.docker.internal`.
 - **D3: CLAUDE.md size.** It's 35 KB / 5,579 words, loaded every turn. Splitting it needs an ADR; see the agent playbook.
-- ~~D4: where builds run~~ **Decided 2026-11-27: WSL, working folder `~/code/chatconnect`**, which matches MP §0. Files, JDK, Maven, git, Docker socket and the Claude Code CLI all stay on the WSL side. Avoid building from `/mnt/d` or editing through `\\wsl.localhost` with Windows tools, since cross-boundary file IO is slow. IntelliJ's WSL support is the exception.
+- ~~D4: where builds run~~ **Decided 2026-11-27: WSL, working folder `~/code/chatconnect`**, which matches MP §0. Files, JDK, Maven, git, Docker socket and the Claude Code CLI all stay on the WSL side. Avoid building from `/mnt/*` or editing through `\\wsl.localhost` with Windows tools, since cross-boundary file IO is slow. IntelliJ's WSL support is the exception.
 - ~~D5: cost and repo visibility~~ **Decided 2026-11-27: zero cost.** The GitHub repo is **public**: free hosted Actions runners and free branch protection (a private repo on GitHub Free spends paid minutes, $12/month included). Free tiers only from here on, including the P6 VM. Before the first push, gitleaks v8.30.1 scanned all history (8 commits) and the working tree: no leaks. Published with the repo: commit email `shailu.codes@gmail.com` and local paths in docs.
 
 ## Services
